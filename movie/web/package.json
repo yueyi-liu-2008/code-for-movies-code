@@ -1,0 +1,8 @@
+{
+  "name": "code-for-movies-renderer",
+  "private": true,
+  "dependencies": {
+    "playwright": "1.62.0",
+    "three": "0.160.0"
+  }
+}

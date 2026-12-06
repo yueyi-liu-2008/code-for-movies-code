@@ -1,0 +1,84 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "identities"],
+  "properties": {
+    "version": {"type": "integer", "enum": [1]},
+    "identities": {
+      "type": "object",
+      "additionalProperties": {"$ref": "#/$defs/identity"}
+    },
+    "scenes": {
+      "type": "object",
+      "additionalProperties": {"$ref": "#/$defs/scene"}
+    }
+  },
+  "$defs": {
+    "reference": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind", "target_id", "view", "file"],
+      "properties": {
+        "id": {"type": "string"},
+        "kind": {"type": "string", "enum": ["identity", "scene"]},
+        "target_id": {"type": "string"},
+        "view": {"type": "string"},
+        "file": {"type": "string"},
+        "reason": {"type": "string"},
+        "frame": {"type": "integer"},
+        "source": {"type": "string"},
+        "bbox": {
+          "anyOf": [
+            {"type": "array", "items": {"type": "number"}},
+            {"type": "null"}
+          ]
+        },
+        "identity_color": {"type": "string"},
+        "color": {"type": "string"},
+        "library_file": {"type": "string"},
+        "library_reference_id": {"type": "string"},
+        "role": {"type": "string"},
+        "label": {"type": "string"},
+        "description": {"type": "string"}
+      }
+    },
+    "dynamic_scene": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["scene_id", "shot", "start_frame", "end_frame", "action"],
+      "properties": {
+        "scene_id": {"type": "string"},
+        "shot": {"type": "integer"},
+        "start_frame": {"type": "integer"},
+        "end_frame": {"type": "integer"},
+        "action": {"type": "string"},
+        "clip": {"type": "string"}
+      }
+    },
+    "identity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind", "prompt_name", "identity_color", "appearance", "appearance_refs", "dynamic_scenes"],
+      "properties": {
+        "id": {"type": "string"},
+        "kind": {"type": "string", "enum": ["person", "prop"]},
+        "prompt_name": {"type": "string"},
+        "identity_color": {"type": "string", "pattern": "^#[0-9a-fA-F]{6}$"},
+        "appearance": {"type": "string"},
+        "appearance_refs": {"type": "array", "items": {"$ref": "#/$defs/reference"}},
+        "dynamic_scenes": {"type": "array", "items": {"$ref": "#/$defs/dynamic_scene"}}
+      }
+    },
+    "scene": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "appearance", "appearance_refs"],
+      "properties": {
+        "id": {"type": "string"},
+        "appearance": {"type": "string"},
+        "appearance_refs": {"type": "array", "items": {"$ref": "#/$defs/reference"}}
+      }
+    }
+  }
+}

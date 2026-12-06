@@ -1,0 +1,9 @@
+__pycache__/
+*.pyc
+.venv/
+.ruff_cache/
+runs/
+movie/web/node_modules/
+.env
+.env.*
+.DS_Store

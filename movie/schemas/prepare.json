@@ -1,0 +1,87 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["duration", "prompt", "shots", "setup", "opening_frame", "references"],
+  "properties": {
+    "duration": {"type": "integer"},
+    "prompt": {"type": "string"},
+    "shots": {"type": "array", "items": {"$ref": "#/$defs/shot"}},
+    "setup": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["scenes", "entities", "connections"],
+      "properties": {
+        "scenes": {"type": "array", "items": {"$ref": "#/$defs/scene"}},
+        "entities": {"type": "array", "items": {"$ref": "#/$defs/entity"}},
+        "connections": {"type": "array", "items": {"$ref": "#/$defs/connection"}},
+        "granularity": {"$ref": "#/$defs/granularity"}
+      }
+    },
+    "opening_frame": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["description", "reference_ids"],
+      "properties": {
+        "description": {"type": "string"},
+        "reference_ids": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "references": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["reference_id", "reason"],
+        "properties": {
+          "reference_id": {"type": "string"},
+          "reason": {"type": "string"}
+        }
+      }
+    }
+  },
+  "$defs": {
+    "shot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["start_frame", "scene_id", "description", "camera", "tracks"],
+      "properties": {
+        "start_frame": {"type": "integer"},
+        "scene_id": {"type": "string"},
+        "description": {"type": "string"},
+        "camera": {"type": "array", "items": {"$ref": "#/$defs/camera_key"}},
+        "tracks": {"type": "array", "items": {"$ref": "#/$defs/track"}}
+      }
+    },
+    "camera_key": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["frame", "position", "target", "fov"],
+      "properties": {
+        "frame": {"type": "integer"},
+        "position": {"$ref": "#/$defs/vector"},
+        "target": {"$ref": "#/$defs/vector"},
+        "fov": {"type": "number"}
+      }
+    },
+    "track": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["entity_id", "action", "keys"],
+      "properties": {
+        "entity_id": {"type": "string"},
+        "action": {"type": "string"},
+        "keys": {"type": "array", "items": {"$ref": "#/$defs/motion_key"}}
+      }
+    },
+    "motion_key": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["frame", "position", "yaw"],
+      "properties": {
+        "frame": {"type": "integer"},
+        "position": {"$ref": "#/$defs/vector"},
+        "yaw": {"type": "number"}
+      }
+    }
+  }
+}

@@ -1,0 +1,76 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["observed_cuts", "issues", "observations", "scene_updates", "entity_updates", "connection_updates", "reference_candidates"],
+  "properties": {
+    "observed_cuts": {"type": "array", "items": {"type": "integer"}},
+    "issues": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["frame", "description", "severity", "retry_kind"],
+        "properties": {
+          "frame": {"type": "integer"},
+          "description": {"type": "string"},
+          "severity": {"type": "string", "enum": ["material", "minor"]},
+          "retry_kind": {"type": "string", "enum": ["none", "major_disorder", "identity_mismatch", "world_distortion", "major_collision", "proxy_nonadherence", "cut_mismatch"]}
+        }
+      }
+    },
+    "observations": {"type": "string"},
+    "scene_updates": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["scene", "evidence_frame"],
+        "properties": {
+          "scene": {"$ref": "#/$defs/scene"},
+          "evidence_frame": {"type": "integer"}
+        }
+      }
+    },
+    "entity_updates": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["entity", "evidence_frame", "state_note"],
+        "properties": {
+          "entity": {"$ref": "#/$defs/entity"},
+          "evidence_frame": {"type": "integer"},
+          "state_note": {"type": "string"}
+        }
+      }
+    },
+    "connection_updates": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["connection", "evidence_frame"],
+        "properties": {
+          "connection": {"$ref": "#/$defs/connection"},
+          "evidence_frame": {"type": "integer"}
+        }
+      }
+    },
+    "reference_candidates": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["kind", "id", "frame", "bbox", "view", "reason"],
+        "properties": {
+          "kind": {"type": "string", "enum": ["identity", "scene"]},
+          "id": {"type": "string"},
+          "frame": {"type": "integer"},
+          "bbox": {"anyOf": [{"$ref": "#/$defs/vector"}, {"type": "null"}]},
+          "view": {"type": "string"},
+          "reason": {"type": "string"}
+        }
+      }
+    }
+  }
+}

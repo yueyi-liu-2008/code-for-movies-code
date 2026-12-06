@@ -1,0 +1,85 @@
+{
+  "$defs": {
+    "vector": {"type": "array", "items": {"type": "number"}},
+    "scene": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "description", "enclosure"],
+      "properties": {
+        "id": {"type": "string"},
+        "description": {"type": "string"},
+        "enclosure": {"anyOf": [{"$ref": "#/$defs/enclosure"}, {"type": "null"}]}
+      }
+    },
+    "part_ref": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["entity_id", "part_id"],
+      "properties": {
+        "entity_id": {"type": "string"},
+        "part_id": {"type": "string"}
+      }
+    },
+    "enclosure": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["floor", "ceiling", "walls"],
+      "properties": {
+        "floor": {"type": "array", "items": {"$ref": "#/$defs/part_ref"}},
+        "ceiling": {"type": "array", "items": {"$ref": "#/$defs/part_ref"}},
+        "walls": {"type": "array", "items": {"type": "array", "items": {"$ref": "#/$defs/part_ref"}}}
+      }
+    },
+    "connection": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "from_scene", "to_scene", "kind", "position", "anchor_entity_id", "description"],
+      "properties": {
+        "id": {"type": "string"},
+        "from_scene": {"type": "string"},
+        "to_scene": {"type": "string"},
+        "kind": {"type": "string", "enum": ["passage", "offscreen_route", "shared_exterior"]},
+        "position": {"anyOf": [{"$ref": "#/$defs/vector"}, {"type": "null"}]},
+        "anchor_entity_id": {"anyOf": [{"type": "string"}, {"type": "null"}]},
+        "description": {"type": "string"}
+      }
+    },
+    "part": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "parent_id", "shape", "position", "rotation", "size"],
+      "properties": {
+        "id": {"type": "string"},
+        "parent_id": {"anyOf": [{"type": "string"}, {"type": "null"}]},
+        "shape": {"anyOf": [
+          {"type": "string", "enum": ["box", "sphere", "cylinder", "capsule", "cone", "dome", "torus", "gable", "wedge", "hip", "arch", "head_form", "face_form", "jaw_form", "nose_form", "pelvis_form", "torso_form", "shirt_form", "apron_bib_form", "apron_skirt_form", "crown_form", "hair_side_form", "arm_form", "forearm_form", "palm_form", "thigh_form", "calf_form", "shoe_form", "coat_hem_form", "fabric_bag_form", "fabric_cuff_form", "tied_hair_form", "finger_group_xp", "finger_group_xn", "finger_group_zp", "finger_group_zn"]},
+          {"type": "object", "additionalProperties": false, "required": ["profile"], "properties": {"profile": {"type": "array", "minItems": 2, "items": {"type": "array", "minItems": 4, "maxItems": 4, "items": {"type": "number"}}}}},
+          {"type": "object", "additionalProperties": false, "required": ["loft", "axis"], "properties": {"axis": {"type": "string", "enum": ["z+", "z-", "x+", "x-"]}, "loft": {"type": "array", "minItems": 2, "items": {"type": "array", "minItems": 7, "maxItems": 7, "items": {"type": "number"}}}}},
+          {"type": "object", "additionalProperties": false, "required": ["arch_span"], "properties": {"arch_span": {"type": "object", "additionalProperties": false, "required": ["axis", "rise", "thickness", "segments"], "properties": {"axis": {"type": "string", "enum": ["x", "z"]}, "rise": {"type": "number"}, "thickness": {"type": "number"}, "segments": {"type": "integer"}}}}},
+          {"type": "object", "additionalProperties": false, "required": ["stairs"], "properties": {"stairs": {"type": "object", "additionalProperties": false, "required": ["axis", "steps"], "properties": {"axis": {"type": "string", "enum": ["z+", "z-", "x+", "x-"]}, "steps": {"type": "integer"}}}}}
+        ]},
+        "position": {"$ref": "#/$defs/vector"},
+        "rotation": {"$ref": "#/$defs/vector"},
+        "size": {"$ref": "#/$defs/vector"}
+      }
+    },
+    "granularity": {"type": "string", "enum": ["low", "medium", "high"]},
+    "entity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "scene_id", "label", "kind", "position", "yaw", "size", "parts"],
+      "properties": {
+        "id": {"type": "string"},
+        "scene_id": {"type": "string"},
+        "label": {"type": "string"},
+        "kind": {"type": "string", "enum": ["architecture", "person", "prop"]},
+        "structure_type": {"type": "string"},
+        "granularity": {"$ref": "#/$defs/granularity"},
+        "position": {"$ref": "#/$defs/vector"},
+        "yaw": {"type": "number"},
+        "size": {"$ref": "#/$defs/vector"},
+        "parts": {"type": "array", "items": {"$ref": "#/$defs/part"}}
+      }
+    }
+  }
+}

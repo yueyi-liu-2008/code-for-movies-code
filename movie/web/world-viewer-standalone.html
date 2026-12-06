@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>3D 白模</title>
+  <style>
+    :root { color-scheme: light dark; font-family: system-ui, sans-serif; --font-size-base: 16px; }
+    body { margin: 0; padding: clamp(12px, 3vw, 36px); }
+    main { max-width: 1240px; margin: auto; }
+    .viz-controls { display: flex; flex-wrap: wrap; gap: 8px; }
+    .btn { font: inherit; padding: 7px 16px; border: 1px solid light-dark(#99a4ab, #67737a); border-radius: 6px; }
+    .btn[aria-pressed="true"] { background: light-dark(#283a44, #dce7ec); color: light-dark(#fff, #18232a); }
+    .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    #code-for-movies-world [data-stage] { max-height: 78svh; }
+  </style>
+</head>
+<body data-standalone-world-viewer>
+  <main>
+__WORLD_FRAGMENT__
+    <p>拖动旋转 · 滚轮或双指捏合缩放 · 右键拖动平移</p>
+  </main>
+</body>
+</html>
