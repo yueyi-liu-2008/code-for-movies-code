@@ -12,7 +12,7 @@ from uuid import uuid4
 
 from .atlas_cloud import atlas_key
 from .atlas_video import AtlasH3Client
-from .h3 import APIError, _is_https
+from .h3 import APIError, _default_ssl_context, _is_https
 
 
 def _extract_uploaded_url(raw: bytes) -> str | None:
@@ -52,7 +52,7 @@ def _upload_via_endpoint(video_path: Path, upload_url: str) -> str:
         headers["Authorization"] = f"Bearer {token}"
     request = Request(upload_url, data=body, headers=headers, method="POST")
     try:
-        with urlopen(request, timeout=90) as response:
+        with urlopen(request, timeout=90, context=_default_ssl_context()) as response:
             raw = response.read()
     except HTTPError as exc:
         raise APIError(

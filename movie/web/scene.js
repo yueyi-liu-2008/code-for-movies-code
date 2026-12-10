@@ -2,6 +2,7 @@ import * as THREE from '../vendor/three.module.js';
 import { makeWhiteModels } from './white-model.js';
 import { guideLighting } from './lighting.js';
 import { makeHandContacts } from './hand-contact.js';
+import { makeWalkCycles } from './walk-cycle.js';
 
 const data = await fetch('./scene.json').then(response => response.json());
 const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, logarithmicDepthBuffer: true });
@@ -91,6 +92,7 @@ const camera = new THREE.PerspectiveCamera(45, data.width / data.height, 0.12, 1
 const propColors = new Map(Object.entries(data.prop_colors ?? {}));
 const identityColors = new Map(Object.entries(data.identity_colors ?? {}));
 const entities = makeWhiteModels(THREE, data.world, propColors, identityColors);
+const poseWalk = makeWalkCycles(THREE, entities, data.fps ?? 24);
 const poseHands = makeHandContacts(THREE, entities);
 // Older scenes may already contain a modeled ground without connectivity metadata.
 // Keep the default plane only for views that actually lack a ground surface.
@@ -106,6 +108,7 @@ const shots = data.shots.map(shot => ({
   ...shot,
   tracks: new Map(shot.tracks.map(track => [track.entity_id, track])),
   visibleScenes: new Set(shot.visible_scene_ids ?? [shot.scene_id]),
+  hiddenEntities: new Set(shot.hidden_entity_ids ?? []),
   heldPoses: new Map(Object.entries(shot.held_poses ?? {})),
 }));
 
@@ -141,13 +144,14 @@ function seek(time) {
   for (const { entity, root } of entities) {
     const track = shot.tracks.get(entity.id);
     const resting = shot.heldPoses.get(entity.id) ?? entity;
-    root.visible = Boolean(track) || shot.visibleScenes.has(resting.scene_id);
+    root.visible = !shot.hiddenEntities.has(entity.id) && (Boolean(track) || shot.visibleScenes.has(resting.scene_id));
     if (!root.visible) continue;
     // Apply whole-entity trajectories before solving any authored hand contacts.
     const [previous, next, weight] = track ? surround(track.keys, frame) : [resting, resting, 0];
     root.position.fromArray(blendVector(previous.position, next.position, weight));
     root.rotation.y = blendYaw(previous.yaw, next.yaw, weight);
   }
+  poseWalk(shot, frame);
   poseHands(shot, frame);
   if (fallbackGround) fallbackGround.visible = !modeledGround.some(({ root }) => root.visible);
   const moodState = inferShotMood(shot);

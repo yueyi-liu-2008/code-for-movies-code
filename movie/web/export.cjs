@@ -86,6 +86,7 @@ async function main() {
       ['/case/scene.js', [path.join(__dirname, 'scene.js'), 'text/javascript']],
       ['/case/lighting.js', [path.join(__dirname, 'lighting.js'), 'text/javascript']],
       ['/case/hand-contact.js', [path.join(__dirname, 'hand-contact.js'), 'text/javascript']],
+      ['/case/walk-cycle.js', [path.join(__dirname, 'walk-cycle.js'), 'text/javascript']],
       ['/case/white-model.js', [path.join(__dirname, 'white-model.js'), 'text/javascript']],
       ['/case/scene.json', [dataPath, 'application/json']],
     ]);

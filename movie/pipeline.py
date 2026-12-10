@@ -550,12 +550,13 @@ def filter_video_references(chosen, segment, transition):
     ]
 
 
-def prune_ark_video_references(chosen, segment, transition, *, opening=None, plan=None):
+def prune_ark_video_references(chosen, segment, transition, *, opening=None, plan=None, keep_person_ids=()):
     """Prune secondary Ark image references that compete with @Image1 or stale scene states."""
     filtered = filter_video_references(chosen, segment, transition)
     shots = (plan or segment).get("shots") or segment.get("shots") or []
     if not shots:
         return filtered
+    keep_people = set(keep_person_ids or ())
     landmark_scenes = {lm.get("scene_id") for lm in segment.get("landmarks", ()) if lm.get("scene_id")}
     opening_ref_ids = set((opening or {}).get("reference_ids") or ())
     shot0 = shots[0]
@@ -574,6 +575,7 @@ def prune_ark_video_references(chosen, segment, transition, *, opening=None, pla
             yaw_spans[eid] = max(yaws) - min(yaws)
 
     pruned = []
+    seen_kept_people = set()
     for ref in filtered:
         kind = ref.get("kind")
         target_id = ref.get("target_id")
@@ -583,6 +585,13 @@ def prune_ark_video_references(chosen, segment, transition, *, opening=None, pla
             if transition == "cut" and target_id == shot0_scene and ref.get("id") in opening_ref_ids:
                 continue
         elif kind == "identity" and opening is not None:
+            if target_id in keep_people:
+                # Preserve one authoritative library portrait per character so Seedance locks exact fur/face/outfit!
+                if target_id in seen_kept_people:
+                    continue
+                seen_kept_people.add(target_id)
+                pruned.append(ref)
+                continue
             consumed = ref.get("id") in opening_ref_ids or bool(ref.get("source"))
             if consumed and target_id in shot0_ids and target_id not in later_ids and yaw_spans.get(target_id, 0.0) < 0.5:
                 continue
@@ -719,8 +728,9 @@ def compile_prompt(plan, references, staging, use_proxy, *, opening_transition=N
             else:
                 opening_directive = "Use the described finished appearance throughout the clip. "
             detail_directive = (
-                " Use the numbered library images strictly to resolve surface materials and details on faces "
-                "not shown at frame 0; never copy their camera angle, framing, or cut to them."
+                " Use @Image2 and subsequent numbered appearance-library images as the AUTHORITATIVE identity references "
+                "to strictly lock each character's exact fur color, facial/muzzle/ear proportions, and clothing across every "
+                "frame (including turns and angle changes); NEVER copy their old camera angle, framing, or cut to them."
                 if references
                 else ""
             )
@@ -773,7 +783,11 @@ def compile_prompt(plan, references, staging, use_proxy, *, opening_transition=N
             subject = by_id.get(ref["target_id"]) or registry.get(ref["target_id"], {"label": ref["target_id"]})
             label = prompt_name(subject, appearance=app)
             if is_ark:
-                definitions.append(f"Use {token} for surface appearance details of {label}.")
+                definitions.append(
+                    f"Use {token} as the AUTHORITATIVE appearance library reference for {label} — strictly lock "
+                    f"{label}'s exact fur color/pattern, face/muzzle/ear proportions, and clothing details to {token} "
+                    f"across every frame (NEVER copy {token}'s old camera angle or cut to {token})."
+                )
             else:
                 definitions.append(f"Use {token} (reference image {position}) for the appearance of {label}.")
         else:
@@ -788,20 +802,39 @@ def compile_prompt(plan, references, staging, use_proxy, *, opening_transition=N
         people = modeled_people(staging, plan, appearance=app)
         props = modeled_props(staging, plan, appearance=app)
         if people:
-            definitions.append("The colored figures mark identity and whole-body movement. Render the fine articulation "
-                               "specified by each shot's action.")
+            if is_ark:
+                definitions.append(
+                    f"Each colored articulated figure in {video_ref} is the STRICT blueprint for macro screen trajectory, "
+                    "walking/stop timing, macro posture (standing/seated/bending), and exact head/body facing direction "
+                    "(bright ivory face mask, snout/nose, dark eyes, ivory inner ears, and ivory chest patch = EXACT FRONT/FACE; "
+                    "plain solid-colored side = BACK). Follow every figure's path, posture, and facing direction strictly, "
+                    "while upgrading coarse mannequin walking and fingerless hand-object contacts into fluid real-world "
+                    "bipedal gait and physically grounded paw/finger grips (never imitate proxy stiffness, gaps, or jitter)."
+                )
+            else:
+                definitions.append(
+                    f"Each colored figure in {video_ref} is ONLY an invisible motion and orientation blueprint (face-marked side = front, "
+                    "plain back side = back). Follow every figure's screen path, timing, macro posture, and facing direction strictly "
+                    "while rendering 100% photorealistic natural fur, faces, and clothing from the appearance references "
+                    "(NEVER render any colored clay figure or painted white face mask from the guide), with fluid real-world walking "
+                    "and grounded natural paw-object grips."
+                )
         for person in people:
             shots = ", ".join(f"[Shot {scene['shot']}]" for scene in person["dynamic_scenes"])
             if person["color"]:
                 if is_ark:
                     definitions.append(
                         f"{person['prompt_name']} is the {person['color']} figure in {video_ref} "
-                        f"in {shots} solely for position and motion; render their real photorealistic appearance, "
-                        "never the flat marker color or clay shading."
+                        f"in {shots}: STRICTLY follow their exact frame-by-frame screen path, timing, macro posture, "
+                        "and head/face & torso facing direction (ivory face/snout/chest = front, solid color = back) "
+                        "from @Video1, while rendering natural real-world walking biomechanics, authentic fine paw-object "
+                        "grips, and photorealistic appearance (never flat marker color, clay shading, or stiff proxy grips)."
                     )
                 else:
-                    definitions.append(f"{person['prompt_name']} is the {person['color']} figure in {video_ref} "
-                                       f"in {shots}.")
+                    definitions.append(
+                        f"{person['prompt_name']} follows the motion, position, and facing direction of the {person['color']} guide "
+                        f"in {video_ref} in {shots} (rendered strictly with real photorealistic fur, face, and clothes—never clay or marker colors)."
+                    )
             else:
                 definitions.append(f"{person['prompt_name']} appears in {video_ref} in {shots}.")
         for prop in props:
@@ -810,12 +843,13 @@ def compile_prompt(plan, references, staging, use_proxy, *, opening_transition=N
                 if is_ark:
                     definitions.append(
                         f"{prop['prompt_name']} is the {prop['color']} prop in {video_ref} "
-                        f"in {shots} solely for position and motion; render its intended real materials, "
-                        "never the flat marker color or clay shading."
+                        f"in {shots}: follow its macro location, ownership, and transfer timing in @Video1, while rendering "
+                        "its intended real materials with physically grounded hand grip, weight, and steady surface support "
+                        "(never imitate any proxy floating, clipping, wobble, or fly-away, nor flat marker color/clay shading)."
                     )
                 else:
                     definitions.append(f"{prop['prompt_name']} is the {prop['color']} prop in {video_ref} "
-                                       f"in {shots}. Use that color to identify the prop, then render its intended materials.")
+                                       f"in {shots}. Follow its macro placement and timing with natural physical grip and real materials.")
             else:
                 definitions.append(f"{prop['prompt_name']} appears in {video_ref} in {shots}. Render its intended materials.")
     definitions.extend(appearance_lines(plan["shots"], identities, references))
@@ -845,15 +879,19 @@ def compile_prompt(plan, references, staging, use_proxy, *, opening_transition=N
                 later = pic(2)
                 if is_ark and not references:
                     lines.append(
-                        f"At 00:00, start directly from {frame} as exact frame 0 (00:00) "
-                        f"with all subjects and objects placed as shown in {video_ref}. "
-                        "The guide camera starts at this photographed viewpoint; follow its motion continuously from there."
+                        f"At 00:00, start directly from {frame} as exact frame 0 (00:00), then STRICTLY lock every "
+                        f"subsequent frame's camera framing, 3D layout, subject paths, macro postures, head/face & torso "
+                        f"facing directions, and macro prop timing onto {video_ref}, while synthesizing fluid real-world "
+                        f"walking biomechanics and physically grounded fine paw-object contact (never copying proxy stiffness, "
+                        f"floating gaps, or accidental prop fly-away)."
                     )
                 else:
                     lines.append(
                         f"At 00:00, start directly from {frame} as exact frame 0 (00:00) — never start from or cut to {later} or later pictures — "
-                        f"with all subjects and objects placed as shown in {video_ref}. "
-                        "The guide camera starts at this photographed viewpoint; follow its motion continuously from there."
+                        f"then STRICTLY lock every subsequent frame's camera framing, 3D layout, subject paths, macro postures, "
+                        f"head/face & torso facing directions, and macro prop timing onto {video_ref}, while synthesizing fluid "
+                        f"real-world walking biomechanics and physically grounded fine paw-object contact (never copying proxy "
+                        f"stiffness, floating gaps, or accidental prop fly-away)."
                     )
             else:
                 if is_ark and not references:
@@ -1304,7 +1342,7 @@ class Movie:
             and supports_prestage
         )
         first_direct = index == 1 and not can_prestage_initial
-        attempt_limit = 1 if first_direct else 2
+        attempt_limit = 1
         video_provider = self.progress.get("video_provider") or self.progress.get("provider", "minimax")
         if max_attempts is not None:
             if not 1 <= max_attempts <= attempt_limit:
@@ -1646,15 +1684,55 @@ class Movie:
                                "guide_layout": (opening or {}).get("layout_frame")}
                 elif video_provider == "ark":
                     people_by_id = {e["id"] for e in identities if e["kind"] == "person"}
-                    chosen = [
-                        r for r in chosen
-                        if not (
-                            r["kind"] == "identity"
-                            and r["target_id"] in people_by_id
-                            and not (self.directory / r["file"]).with_name(Path(r["file"]).name + ".ark-origin.json").is_file()
-                        )
-                    ]
-                    chosen = prune_ark_video_references(chosen, segment, transition, opening=opening, plan=plan)
+                    keep_person_refs = (
+                        os.environ.get("CODE_MOVIES_BEAR_HEAD", "").strip().lower() in ("1", "true", "yes", "on")
+                        or os.environ.get("CODE_MOVIES_KEEP_PERSON_REFS", "").strip().lower() in ("1", "true", "yes", "on")
+                    )
+                    if not keep_person_refs:
+                        chosen = [
+                            r for r in chosen
+                            if not (
+                                r["kind"] == "identity"
+                                and r["target_id"] in people_by_id
+                                and not (self.directory / r["file"]).with_name(Path(r["file"]).name + ".ark-origin.json").is_file()
+                            )
+                        ]
+                    else:
+                        # Ensure every character appearing in this segment brings their earliest/best library portrait to Seedance!
+                        seg_person_ids = [
+                            eid for eid in dict.fromkeys(
+                                eid
+                                for sh in plan.get("shots", ())
+                                for eid in (*(sh.get("identity_ids") or ()), *(t.get("entity_id") for t in sh.get("tracks", ()) if t.get("entity_id")))
+                            )
+                            if eid in people_by_id
+                        ]
+                        have_person_targets = {r.get("target_id") for r in chosen if r.get("kind") == "identity"}
+                        for pid in seg_person_ids:
+                            if pid in have_person_targets:
+                                continue
+                            cand_refs = [r for r in references if r.get("kind") == "identity" and r.get("target_id") == pid]
+                            if not cand_refs:
+                                continue
+                            # Prefer Segment-1 front/three-quarter portraits over later or silhouetted views
+                            def _ref_rank(r):
+                                rid_s = str(r.get("id", ""))
+                                vw = str(r.get("view", "")).lower()
+                                is_seg1 = 0 if rid_s.startswith("segment-01-") else 1
+                                is_bad = 1 if any(k in vw for k in ("silhouette", "back", "rear", "behind")) else 0
+                                is_front = 0 if any(k in vw for k in ("front", "facing camera", "three-quarter", "face")) else 1
+                                return (is_seg1, is_bad, is_front, rid_s)
+                            best_ref = sorted(cand_refs, key=_ref_rank)[0]
+                            chosen.insert(0, best_ref)
+                            have_person_targets.add(pid)
+                    chosen = prune_ark_video_references(
+                        chosen,
+                        segment,
+                        transition,
+                        opening=opening,
+                        plan=plan,
+                        keep_person_ids=people_by_id if keep_person_refs else (),
+                    )[:6]
                 retry_directives = None
                 if previous is not None and proxy is not None:
                     retry_kinds = {i.get("retry_kind") for i in previous["grade"]["retry_issues"]}
@@ -2295,6 +2373,9 @@ class Movie:
             )
         )
         fitted_plan = retarget_first_shot(source_plan, camera, staging=staging)
+        from .proxy_physics import resolve_proxy_collisions
+        fitted_plan, physics_report = resolve_proxy_collisions(staging, fitted_plan)
+        write(attempt / "proxy-physics.json", physics_report)
         renderer = (
             (lambda w, p, v: render_proxy(w, p, v, appearance=appearance))
             if appearance is not None and _supports_kwarg(render_proxy, "appearance")
@@ -2364,10 +2445,33 @@ class Movie:
                         "camera": camera,
                         "reason": msg,
                     }) from exc
+        verified_world, fitted_plan, variant, decoded = self._maybe_visual_review_proxy(
+            attempt, verified_world, fitted_plan, variant, decoded, renderer, appearance=appearance,
+        )
         return self._commit_proxy_variant(
             attempt, staging, plan, opening,
             verified_world, fitted_plan, variant, decoded, coverage, report, camera,
         )
+
+    def _maybe_visual_review_proxy(self, attempt, world, plan, variant, decoded, renderer, *, appearance=None):
+        """Run LLM <-> MuJoCo closed-loop physics & visual director (or legacy Three.js review); non-blocking fallback."""
+        if not (
+            hasattr(self.agent, "direct_mujoco_scene")
+            or hasattr(self.agent, "review_proxy_visual")
+            or hasattr(self.agent, "_request")
+        ):
+            return world, plan, variant, decoded
+        from .proxy_visual_review import review_and_refine_proxy
+        try:
+            rev_world, rev_plan, rev_variant, rev_decoded, rep = review_and_refine_proxy(
+                self.agent, attempt, world, plan, variant, decoded, renderer, appearance=appearance,
+            )
+            if rep.get("refined"):
+                issues = ", ".join((rep.get("verdict") or {}).get("issues") or []) or "mujoco_physics_repair"
+                status(f"MuJoCo 物理交互导演已完成穿模/姿态修复并重渲白模（{issues}）。")
+            return rev_world, rev_plan, rev_variant, rev_decoded
+        except Exception:
+            return world, plan, variant, decoded
 
     def _opening_source_tag(self):
         if self.image_generator is not None:
@@ -2431,6 +2535,43 @@ class Movie:
             }
             by_id = {ref["id"]: ref for ref in references}
             sources = [] if prior_frame else [by_id[ref_id] for ref_id in spec["reference_ids"] if ref_id in by_id]
+            # Guarantee every visible character in frame 0 brings their earliest/best Segment-1 identity portrait!
+            if not prior_frame and plan.get("shots"):
+                shot0_p = plan["shots"][0]
+                person_id_set = {e["id"] for e in identities if e.get("kind") == "person"}
+                if staging is not None:
+                    from .opening_seed import frame_zero_visible_entity_ids
+                    f0_vis_p = frame_zero_visible_entity_ids(staging, plan)
+                else:
+                    f0_vis_p = None
+                shot0_people = [
+                    eid for eid in dict.fromkeys(
+                        (*(shot0_p.get("identity_ids") or ()), *(t.get("entity_id") for t in shot0_p.get("tracks", ()) if t.get("entity_id")))
+                    )
+                    if eid in person_id_set and (f0_vis_p is None or eid in f0_vis_p)
+                ]
+                if shot0_people:
+                    def _open_ref_rank(r):
+                        rid_s = str(r.get("id", ""))
+                        vw = str(r.get("view", "")).lower()
+                        is_seg1 = 0 if rid_s.startswith("segment-01-") else 1
+                        is_bad = 1 if any(k in vw for k in ("silhouette", "behind", "obscured")) else 0
+                        is_front = 0 if any(k in vw for k in ("front", "facing camera", "three-quarter", "face")) else 1
+                        return (is_seg1, is_bad, is_front, rid_s)
+                    pinned_people = []
+                    for pid in shot0_people[:3]:
+                        existing_for_p = [r for r in sources if r.get("kind") == "identity" and r.get("target_id") == pid]
+                        if existing_for_p:
+                            pinned_people.append(sorted(existing_for_p, key=_open_ref_rank)[0])
+                        else:
+                            all_for_p = [r for r in references if r.get("kind") == "identity" and r.get("target_id") == pid]
+                            if all_for_p:
+                                pinned_people.append(sorted(all_for_p, key=_open_ref_rank)[0])
+                    if pinned_people:
+                        pinned_ids = {r["id"] for r in pinned_people}
+                        rest = [r for r in sources if r["id"] not in pinned_ids]
+                        sources = [*pinned_people, *rest][:4]
+                        spec = {**spec, "reference_ids": [r["id"] for r in sources]}
             if pin_scene_ref and staging is not None and not prior_frame and plan.get("shots"):
                 shot0_scene = plan["shots"][0].get("scene_id")
                 seg1_scene_ref = next(
@@ -2617,6 +2758,30 @@ class Movie:
                     for ref in prioritized_refs
                     if ref.get("kind") == "scene"
                 ]
+                extra_ref_labels = {}
+                for ref in prioritized_refs:
+                    rp = (self.directory / ref["file"]).resolve()
+                    tid = ref.get("target_id", "")
+                    if ref.get("kind") == "identity":
+                        ent_r = entities_by_id.get(tid)
+                        nm = resolve_prompt_name(ent_r, app_for_seed) if ent_r else resolve_prompt_name(tid, app_for_seed)
+                        phys_r = _appearance_text(tid)
+                        is_person_ref = bool(ent_r and ent_r.get("kind") == "person")
+                        if is_person_ref:
+                            lbl = (
+                                f"primary character identity reference for {nm}"
+                                + (f" ({phys_r})" if phys_r else "")
+                                + f" — faithfully match {nm}'s exact fur color, face/muzzle/ear proportions, and clothing "
+                                "onto the corresponding figure in Image 1 without copying this reference's old camera angle or background."
+                            )
+                        else:
+                            lbl = (
+                                f"primary prop appearance reference for {nm}"
+                                + (f" ({phys_r})" if phys_r else "")
+                                + f" — faithfully match {nm}'s exact shape, material, and color "
+                                "onto the corresponding object in Image 1 without copying this reference's old camera angle."
+                            )
+                        extra_ref_labels[rp] = lbl
                 repair_image(
                     self._ensure_image_generator(),
                     target_path,
@@ -2627,6 +2792,7 @@ class Movie:
                     color_cues=color_cues,
                     extra_references=[self.directory / ref["file"] for ref in prioritized_refs][:4],
                     scene_reference_files=scene_ref_files,
+                    extra_reference_labels=extra_ref_labels,
                 )
 
             def _reseed_cb(target_path, check_result):

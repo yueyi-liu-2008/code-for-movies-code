@@ -118,6 +118,77 @@ def add_hand_contacts(shots, entities, *, appearance=None):
         next_grips = {}
         for event in events:
             next_grips[event["prop"]] = event["receiver"], event["taking_hands"], shot["scene_id"]
+        # Emit single-person carrying hand_contacts from proxy_physics carry_bindings.
+        for binding in shot.get("carry_bindings", ()):
+            pid_prop = binding.get("prop")
+            receiver = binding.get("receiver")
+            hands = binding.get("taking_hands") or ["right"]
+            if not pid_prop or not receiver or pid_prop not in tracks or receiver not in by_id:
+                continue
+            existing = next((ev for ev in events if ev["prop"] == pid_prop), None)
+            if existing is not None:
+                if existing.get("receiver") == receiver:
+                    existing["taking_hands"] = list(hands)
+                continue
+            ev = {
+                "prop": pid_prop,
+                "receiver": receiver,
+                "taking_hands": list(hands),
+            }
+            if binding.get("start_frame") is not None:
+                ev["start_frame"] = int(binding["start_frame"])
+            if binding.get("end_frame") is not None:
+                ev["end_frame"] = int(binding["end_frame"])
+            events.append(ev)
+            next_grips[pid_prop] = receiver, list(hands), shot["scene_id"]
+        # Also detect single-person pickup/inspection holds (e.g., lifting an object off a workbench).
+        for prop in props:
+            if prop["id"] in next_grips or max(prop["size"]) >= 0.85:
+                continue
+            q_keys = tracks[prop["id"]]
+            if len(q_keys) < 2:
+                continue
+            best_lift = None
+            for person in people:
+                near_frames = []
+                for k in q_keys:
+                    base, _ = _pose(person, tracks, shot, k["frame"])
+                    rel_y = float(k["position"][1]) - float(base[1])
+                    d_xz = math.hypot(float(k["position"][0]) - float(base[0]), float(k["position"][2]) - float(base[2]))
+                    if 0.45 <= rel_y <= 1.45 and d_xz <= 0.48:
+                        near_frames.append((k["frame"], k["position"], d_xz))
+                if len(near_frames) >= 2:
+                    # Check if the prop was lifted off a surface (relative to its own min Y in this shot) or displaced.
+                    all_ys = [float(k["position"][1]) for k in q_keys]
+                    near_ys = [float(p[1]) for _, p, _ in near_frames]
+                    disp = math.dist(near_frames[0][1], near_frames[-1][1])
+                    lifted = (max(near_ys) - min(all_ys)) >= 0.12
+                    if lifted or disp >= 0.25:
+                        mean_d = sum(d for _, _, d in near_frames) / len(near_frames)
+                        if best_lift is None or mean_d < best_lift[0]:
+                            # If lifted from rest, start blending when the rise begins.
+                            start_f = near_frames[0][0]
+                            if lifted:
+                                prev_keys = [k for k in q_keys if k["frame"] < start_f]
+                                if prev_keys:
+                                    start_f = prev_keys[-1]["frame"]
+                            best_lift = (mean_d, person, near_frames, start_f)
+            if best_lift is not None:
+                _, person, near_frames, start_f = best_lift
+                mid_f, mid_pos, _ = near_frames[len(near_frames) // 2]
+                hands = (
+                    ["left", "right"]
+                    if max(prop["size"][0], prop["size"][2]) >= 0.26
+                    else [_side(person, mid_pos, tracks, shot, mid_f)]
+                )
+                events.append({
+                    "prop": prop["id"],
+                    "receiver": person["id"],
+                    "taking_hands": hands,
+                    "start_frame": start_f,
+                    "end_frame": near_frames[-1][0],
+                })
+                next_grips[prop["id"]] = person["id"], hands, shot["scene_id"]
         if HOLD.search(text):
             for prop in props:
                 saved = last_grips.get(prop["id"])

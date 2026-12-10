@@ -1357,7 +1357,7 @@ def add_eval_arguments(parser: argparse.ArgumentParser) -> argparse.ArgumentPars
     parser.add_argument("--dry-run", action="store_true", help="Validate benchmark inputs and plan without running.")
     parser.add_argument("--eval-only", action="store_true", help="Evaluate existing films in --output-dir without generating.")
     parser.add_argument("--granularity", default="medium", help="White-box silhouette granularity (low, medium, high, or numeric).")
-    parser.add_argument("--video-provider", choices=("ark", "shuyan", "atlas", "minimax"), default="ark")
+    parser.add_argument("--video-provider", choices=("ark", "metaso", "shuyan", "atlas", "minimax"), default="ark")
     parser.add_argument("--opening-provider", choices=("ark", "atlas", "codex"), default=None)
     parser.add_argument("--include-segment-boundaries", action="store_true", help="Include inter-segment cut boundaries in full-film check_cuts.")
     parser.add_argument("--json", action="store_true", help="Emit scorecard JSON to stdout.")

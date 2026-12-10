@@ -527,7 +527,7 @@ def _scene_detail_board(image, path):
     board.save(path, quality=92)
 
 
-def repair_image(generator, output, guide, candidate, result, appearance, *, color_cues=(), extra_references=(), scene_reference_files=()):
+def repair_image(generator, output, guide, candidate, result, appearance, *, color_cues=(), extra_references=(), scene_reference_files=(), extra_reference_labels=None):
     obs = result.get("observation") or {}
     rows = obs.get("anchors") or []
     checks = obs.get("checks") or {}
@@ -555,12 +555,16 @@ def repair_image(generator, output, guide, candidate, result, appearance, *, col
                 )
             else:
                 sources.append(rp)
-                role_notes.append(
-                    f"Image {len(sources)} is an established initial Segment 1 scene/identity reference: "
-                    "use it to enrich any simplified or plain regions of Image 1 with consistent architecture "
-                    "and textures without copying Image "
-                    f"{len(sources)}'s old camera angle or framing."
-                )
+                custom_lbl = (extra_reference_labels or {}).get(rp.resolve())
+                if custom_lbl:
+                    role_notes.append(f"Image {len(sources)} is a {custom_lbl}")
+                else:
+                    role_notes.append(
+                        f"Image {len(sources)} is an established initial Segment 1 scene/identity reference: "
+                        "use it to enrich any simplified or plain regions of Image 1 with consistent architecture "
+                        "and textures without copying Image "
+                        f"{len(sources)}'s old camera angle or framing."
+                    )
     if use_swatches and len(sources) < 5:
         swatches = output.with_name("appearance-details.jpg")
         _swatches(candidate, rows, swatches)

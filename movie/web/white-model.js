@@ -555,10 +555,16 @@ export function makeWhiteModels(THREE, world, propColors = new Map(), identityCo
     const hair = tint && entity.kind === 'person' ? identityMaterial(.22, .55) : material;
 
     const roadFloor = entity.parts.find(p => p.id.startsWith('terrain_road_'))?.parent_id;
+    const personZCompress = (
+      entity.kind === 'person' && entity.size?.[1] > 0.8 && entity.size?.[2] > Math.max(0.36, 0.24 * entity.size[1])
+    ) ? (Math.min(0.34, 0.19 * entity.size[1]) / entity.size[2]) : 1;
     for (const part of entity.parts) {
       const group = new THREE.Group();
-      group.position.fromArray(part.position);
+      group.position.set(part.position[0], part.position[1], part.position[2] * personZCompress);
       group.rotation.set(...part.rotation);
+      const partSize = personZCompress < 1
+        ? [part.size[0], part.size[1], part.size[2] * personZCompress]
+        : part.size;
       let geometry, bounds;
       if (typeof part.shape === 'object' && part.shape !== null) {
         if (part.shape.loft) geometry = loftGeometry(part.shape);
@@ -588,11 +594,11 @@ export function makeWhiteModels(THREE, world, propColors = new Map(), identityCo
       if (terrain) meshGeometry = terrainGeometry(part, geometry, terrain);
       else if (part.shape === 'box' && surface !== glazing && surface !== scatterMaterial && !car &&
                !/^(floor|wall|ceiling|ground)(?:_|$)/.test(part.id)) {
-        meshGeometry = roundedBox(part.size, geometry, surface);
+        meshGeometry = roundedBox(partSize, geometry, surface);
       }
       const mesh = new THREE.Mesh(meshGeometry, surface);
       if (surface === glazing) mesh.userData.clearPane = true;
-      mesh.scale.fromArray(part.size.map((value, index) => value / bounds[index]));
+      mesh.scale.fromArray(partSize.map((value, index) => value / bounds[index]));
       const eidLower = (entity?.id ?? '').toLowerCase();
       const pidLower = (part.id ?? '').toLowerCase();
       const skipStepEdges = /(?:^|_)(?:plinth|pedestal)(?:_|\d|$)/.test(eidLower)

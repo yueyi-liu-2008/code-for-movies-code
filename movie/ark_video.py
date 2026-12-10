@@ -22,6 +22,14 @@ TASKS = "/api/v3/contents/generations/tasks"
 MAX_PROMPT_CHARS = 20000
 
 
+def ark_base_url():
+    return os.environ.get("CODE_MOVIES_ARK_BASE_URL", BASE_URL).strip().rstrip("/") or BASE_URL
+
+
+def ark_video_model():
+    return os.environ.get("CODE_MOVIES_ARK_VIDEO_MODEL", MODEL).strip() or MODEL
+
+
 def _prepare_ark_prompt(prompt, *, has_video=False, has_images=False):
     """Normalize reference placeholders to Ark @Video1/@ImageN tokens and strip unsupported flags."""
     text = prompt
@@ -101,6 +109,13 @@ def _image_reference(path, index, role, directory):
                 and max(width, height) <= 6000 and .4 <= width / height <= 2.5):
             mime = Image.MIME[picture.format]
             data = path.read_bytes()
+            if len(data) > 900_000 and picture.format == "PNG":
+                transformed = True
+                rgb = ImageOps.exif_transpose(picture).convert("RGB")
+                stream = io.BytesIO()
+                rgb.save(stream, "JPEG", quality=92, optimize=True)
+                data, mime = stream.getvalue(), "image/jpeg"
+                width, height = rgb.size
         else:
             transformed = True
             rgb = ImageOps.exif_transpose(picture).convert("RGB")
@@ -112,8 +127,8 @@ def _image_reference(path, index, role, directory):
             if scale != 1.0:
                 rgb = rgb.resize(tuple(round(s*scale) for s in rgb.size), Image.Resampling.LANCZOS)
             stream = io.BytesIO()
-            rgb.save(stream, "PNG")
-            data, mime = stream.getvalue(), "image/png"
+            rgb.save(stream, "JPEG", quality=92, optimize=True)
+            data, mime = stream.getvalue(), "image/jpeg"
             width, height = rgb.size
     if not 0 < len(data) < 30_000_000:
         raise APIError("Ark reference image exceeds the supported size.")
@@ -133,9 +148,13 @@ class ArkVideoClient(H3Client):
     min_clip_seconds = 4
     resolution = RESOLUTION
 
-    def __init__(self, api_key=None, timeout=90, *, video_resolver=None, generate_audio=False):
-        super().__init__(api_key=ark_key() if api_key is None else api_key, timeout=timeout, model=MODEL)
-        self.base_url = BASE_URL
+    def __init__(self, api_key=None, timeout=150, *, video_resolver=None, generate_audio=False, model=None, base_url=None):
+        super().__init__(
+            api_key=ark_key() if api_key is None else api_key,
+            timeout=timeout,
+            model=ark_video_model() if model is None else model,
+        )
+        self.base_url = ark_base_url() if base_url is None else base_url.rstrip("/")
         self.video_resolver = video_resolver
         self.generate_audio = bool(generate_audio)
 
@@ -176,15 +195,24 @@ class ArkVideoClient(H3Client):
             from .pipeline import write
             video = Path(proxy_video)
             manifest = video.with_name("ark-video-reference.json")
-            if manifest.is_file() or self.video_resolver is None:
-                url = bound_video_url(video)
-            else:
-                url = self.video_resolver(video)
+            video_sha = hashlib.sha256(video.read_bytes()).hexdigest()
+            url = None
+            if manifest.is_file():
+                try:
+                    url = bound_video_url(video)
+                except APIError:
+                    if self.video_resolver is None:
+                        raise
+            if url is None:
+                if self.video_resolver is None:
+                    url = bound_video_url(video)
+                else:
+                    url = self.video_resolver(video)
+                    if not isinstance(url, str) or not _is_https(url):
+                        raise APIError("Ark reference_video requires a published HTTPS video URL.")
+                    write(manifest, {"file": video.name, "sha256": video_sha, "url": url})
             if not isinstance(url, str) or not _is_https(url):
                 raise APIError("Ark reference_video requires a published HTTPS video URL.")
-            if not manifest.exists():
-                write(manifest, {"file": video.name, "sha256": hashlib.sha256(video.read_bytes()).hexdigest(),
-                                 "url": url})
             content.append({"type": "video_url", "role": "reference_video", "video_url": {"url": url}})
         body = {"model": self.model, "content": content, "resolution": self.resolution,
                 "duration": duration, "ratio": "adaptive" if native_opening else "16:9",

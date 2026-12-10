@@ -241,20 +241,26 @@ def seeded_image_prompt(brief, appearance_lines, references, staging, plan, *, a
         else "photorealistic materials"
     )
     lines = [
-        "Create one finished opening film still. Image 1 is a schematic 3D white-model layout rendered from "
-        "the planned camera. Follow Image 1 strictly for camera orientation (viewing angle, elevation, horizon) "
-        "and macro 3D spatial structure (overall placement, facing direction, scale, and foreground-to-background "
-        "depth/occlusion order of primary subjects and architecture).",
-        "Do NOT trace or mimic Image 1's boxy blocks, cylinders, stepped slabs, or faceted proxy silhouettes "
-        "literally — translate coarse 3D volumes into natural organic anatomy, delicate skeletal articulation, "
-        f"and finely carved architecture. Replace EVERY flat gray clay surface and bright ID marker hue with "
-        f"{material_phrase} and coherent lighting. Wherever Image 1's white model simplifies or omits "
-        "fine detail (such as bare enclosing walls, simplified arches/columns, plain ceilings, or blocky surfaces), "
-        "actively draw upon the supplied initial Segment 1 scene and identity references (Images 2+) to restore "
-        "consistent architectural features (fluted columns, capitals, arches, skylights, moldings, stonework) and "
-        "surface textures, reprojected naturally into Image 1's camera viewpoint and macro 3D layout. Never copy "
-        "Image 2+'s camera angle or framing, and never invent unprompted foreground characters or occluders "
-        "blocking Image 1's clear sightlines.",
+        "Create one finished opening film still strictly faithful to Image 1's 3D white-model layout. "
+        "Image 1 is the AUTHORITATIVE frame-0 geometric blueprint rendered from the exact planned camera. "
+        "STRICTLY match Image 1's exact camera viewpoint (viewing angle, elevation, pitch, horizon height, focal length, "
+        "and framing margins—never tilt up/down, pan, or zoom away from Image 1), exact 3D placement and scale of every "
+        "subject, prop, and architectural landmark, exact foreground-to-background depth/occlusion order, exact body "
+        "posture (standing/seated/bending and limb/hand placement), and CRITICAL EXACT HEAD/FACE & TORSO FACING DIRECTION.",
+        "ORIENTATION DECODING RULE FOR IMAGE 1: On every colored character mannequin in Image 1, the BRIGHT IVORY/WHITE "
+        "face mask, protruding ivory snout/nose, dark eyes/brows, ivory inner ears, and ivory front chest patch mark "
+        "the EXACT FRONT / FACE & GAZE DIRECTION, while the plain solid-colored side marks the BACK. Strictly preserve "
+        "each character's exact head facing direction, gaze angle, and torso facing direction from Image 1—NEVER flip "
+        "front and back or turn a character away from/toward the camera contrary to Image 1.",
+        "Translate Image 1's coarse clay volumes into natural organic anatomy, fur/clothing, and realistic architecture "
+        "while strictly preserving their exact camera framing, positions, macro poses, and facing directions. "
+        "For fine character-object contact (holding handles, bags, boxes, tools, cups, or jade pieces), DO NOT imitate "
+        "Image 1's coarse fingerless mannequin grips or tiny contact gaps—render firm, natural, physically grounded "
+        "paw/finger contact with realistic weight and steady surface support. Replace EVERY flat gray "
+        f"clay surface and bright ID marker hue with {material_phrase} and coherent lighting. Wherever Image 1's white "
+        "model simplifies fine surface detail (plain walls, columns, ceilings), draw consistent materials and textures "
+        "from Images 2+ reprojected strictly into Image 1's camera viewpoint and 3D layout. Never copy Image 2+'s camera "
+        "angle or framing, and never invent unprompted characters or occluders blocking Image 1's clear sightlines.",
     ]
     cam0 = (shot.get("camera") or [None])[0]
     if isinstance(cam0, dict) and all(cam0.get(k) is not None for k in ("position", "target", "fov")):
@@ -284,8 +290,9 @@ def seeded_image_prompt(brief, appearance_lines, references, staging, plan, *, a
         name = resolve_prompt_name(target, appearance) if target else resolve_prompt_name(ref["target_id"], appearance)
         if ref["kind"] == "identity":
             lines.append(
-                f"Image {index} supplies the real identity, organic proportions, and fine surface materials of {name} ({ref['view']}) "
-                "— apply its real anatomy and surface detail onto the coarse 3D proxy in Image 1 without keeping boxy proxy shapes."
+                f"Image {index} is the AUTHORITATIVE appearance library reference for {name} ({ref['view']}) "
+                f"— strictly lock {name}'s exact fur color/pattern, bear face/muzzle/ear proportions, and clothing/materials "
+                f"to Image {index} when rendering them at their Image 1 position and facing direction (NEVER copy Image {index}'s old camera angle or background)."
             )
         else:
             lines.append(

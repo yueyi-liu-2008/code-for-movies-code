@@ -36,6 +36,12 @@ export function makeHandContacts(THREE, figures) {
   function reach(id, side, prop, blend, useBoth) {
     const arm = arms.get(id)?.get(side);
     if (!arm || blend <= 0) return;
+    // Reset only the IK-controlled arm to rest before solving so non-carrying arms keep walk-cycle swing.
+    [arm.upper, arm.fore].forEach((node, i) => {
+      node.position.copy(arm.rest[i][0]);
+      node.quaternion.copy(arm.rest[i][1]);
+    });
+    arm.upper.updateWorldMatrix(false, true);
     const actor = entities.get(id).root;
     const shoulder = arm.upper.localToWorld(arm.shoulder.clone());
     const elbow = arm.fore.localToWorld(arm.elbow.clone());
@@ -82,12 +88,6 @@ export function makeHandContacts(THREE, figures) {
   }
 
   return (shot, frame) => {
-    for (const arm of posed) {
-      [arm.upper, arm.fore].forEach((node, i) => {
-        node.position.copy(arm.rest[i][0]);
-        node.quaternion.copy(arm.rest[i][1]);
-      });
-    }
     posed.clear();
     for (const event of shot.hand_contacts ?? []) {
       const prop = entities.get(event.prop);
@@ -100,7 +100,17 @@ export function makeHandContacts(THREE, figures) {
         const release = THREE.MathUtils.smoothstep(frame, t + overlap, t + overlap + travel);
         if (entities.get(event.giver)?.root.visible) reach(event.giver, event.giving_hand, prop, 1-release, false);
         receiving = THREE.MathUtils.smoothstep(frame, t - travel, t - overlap);
+      } else {
+        if (event.start_frame != null && event.start_frame > shot.start_frame) {
+          if (frame < event.start_frame - 6) continue;
+          receiving *= THREE.MathUtils.smoothstep(frame, event.start_frame - 5, event.start_frame + 1);
+        }
+        if (event.end_frame != null && event.end_frame < shot.end_frame - 1) {
+          if (frame > event.end_frame + 6) continue;
+          receiving *= 1 - THREE.MathUtils.smoothstep(frame, event.end_frame - 1, event.end_frame + 5);
+        }
       }
+      if (receiving <= 1e-4) continue;
       for (const side of event.taking_hands) reach(event.receiver, side, prop, receiving, event.taking_hands.length > 1);
     }
   };

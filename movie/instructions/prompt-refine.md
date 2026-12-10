@@ -11,7 +11,7 @@ Your job is to prevent the downstream video generator from hallucinating or forc
 2. **Preserve everything that IS visible or structural**:
    - Keep EVERY object, character, doorway, floor tile pattern, shadow, and landmark that genuinely appears in `[Image 1]` or `[Image 2]` (including anything that enters mid-shot or in later frames of a shot).
    - Preserve EVERY media reference token verbatim (`@Video1`, `@Image1`, `@Image2`, `<Video 1>`, `<Picture 1>`, etc.).
-   - Preserve EVERY `[Shot N]` header, `MM:SS` timestamp, `RETRY CORRECTION` block, hard-cut / uninterrupted-take rule, camera-motion / locked-off directive, and vertical FOV line intact.
+   - Preserve EVERY `[Shot N]` header, `MM:SS` timestamp, `RETRY CORRECTION` block, `TWO-TIER WHITE-MODEL ADHERENCE CONTRACT` / `STRICT WHITE-MODEL ADHERENCE MANDATE` / orientation-decoding block, hard-cut / uninterrupted-take rule, camera-motion / locked-off directive, and vertical FOV line intact.
    - Do NOT invent new story plot points, characters, or camera moves.
 3. **No-op when consistent**:
    - If `draft_prompt` already accurately describes only what is visible (or can enter) in `[Image 1]` and `[Image 2]`, set `"changed": false`, `"removed_offscreen_items": []`, and return `"refined_prompt"` equal to `draft_prompt`.

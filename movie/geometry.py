@@ -1,4 +1,4 @@
-"""Build and render a Three.js snapshot for one film segment."""
+"""Build and render a MuJoCo (default) or Three.js white-model snapshot for one film segment."""
 
 import copy
 import json
@@ -16,8 +16,13 @@ from .proxy_quality import ProxyQualityError, apply_lenses, failure, inspect_pro
 FPS = 24
 WIDTH = 960
 HEIGHT = 540
-PROXY_VERSION = 11
+PROXY_VERSION = 20
 WEB = Path(__file__).with_name("web")
+
+
+def use_mujoco_renderer() -> bool:
+    """Use native MuJoCo physics + OpenGL renderer by default unless CODE_MOVIES_RENDERER=threejs."""
+    return os.environ.get("CODE_MOVIES_RENDERER", "mujoco").strip().lower() != "threejs"
 
 
 def _write_json(path, value):
@@ -59,6 +64,7 @@ def build_simulation(world, plan, *, appearance=None):
         raise ValueError("The render frame count must be within the segment duration.")
     scenes = {scene["id"] for scene in world["scenes"]}
     entities = {entity["id"] for entity in world["entities"]}
+    person_ids = {entity["id"] for entity in world["entities"] if entity.get("kind") == "person"}
     shots = copy.deepcopy(plan["shots"])
     cut_frames = [shot["start_frame"] for shot in shots]
     if (not cut_frames or cut_frames[0] != 0 or cut_frames != sorted(set(cut_frames))
@@ -83,21 +89,32 @@ def build_simulation(world, plan, *, appearance=None):
             used_entities.add(entity_id)
             _validate_keys(track["keys"], first_frame, end_frame, f"Track {entity_id}")
             track.pop("box_ranges", None)
+        hidden = set(shot.get("hidden_entity_ids") or ())
+        if "identity_ids" in shot:
+            active_ids = set(shot.get("identity_ids") or ()) | used_entities
+            hidden.update(pid for pid in person_ids if pid not in active_ids)
+        hidden &= entities
+        shot["hidden_entity_ids"] = sorted(hidden)
         if connected_world:
             # Cuts change the camera. Untracked entities retain their last staged pose.
             shot["held_poses"] = {entity_id: pose for entity_id, pose in held_poses.items()
-                                  if entity_id not in used_entities}
+                                  if entity_id not in used_entities and entity_id not in hidden}
             for track in shot["tracks"]:
                 end_pose = track["keys"][-1]
                 held_poses[track["entity_id"]] = {"scene_id": shot["scene_id"],
                                                   "position": end_pose["position"], "yaw": end_pose["yaw"]}
         conditioned_ids.update(used_entities)
         conditioned_ids.update(shot.get("identity_ids", ()))
+    sim_world = copy.deepcopy(world)
+    from .proxy_physics import apply_door_openings, apply_terrain_clearances, normalize_person_proportions
+    normalize_person_proportions(sim_world)
+    apply_door_openings(sim_world, {"shots": shots})
+    apply_terrain_clearances(sim_world, {"shots": shots})
     from .handoff import add_hand_contacts
-    add_hand_contacts(shots, world["entities"], appearance=appearance)
+    add_hand_contacts(shots, sim_world["entities"], appearance=appearance)
     prop_colors = {}
     identity_colors = {}
-    for entity in world["entities"]:
+    for entity in sim_world["entities"]:
         eid = entity["id"]
         kind = entity["kind"]
         if kind == "prop" and eid in conditioned_ids:
@@ -109,18 +126,22 @@ def build_simulation(world, plan, *, appearance=None):
             color = resolve_identity_color(entity, appearance)
             if color:
                 identity_colors[eid] = color
-    return {
+    sim = {
         "proxy_version": PROXY_VERSION,
+        "renderer": "mujoco" if use_mujoco_renderer() else "threejs",
         "width": WIDTH,
         "height": HEIGHT,
         "fps": FPS,
         "frames": frame_count,
         "look": plan.get("look") or plan.get("prompt", ""),
-        "world": copy.deepcopy(world),
+        "world": sim_world,
         "shots": shots,
         "prop_colors": prop_colors,
         "identity_colors": identity_colors,
     }
+    if plan.get("mujoco_state"):
+        sim["mujoco_state"] = copy.deepcopy(plan["mujoco_state"])
+    return sim
 
 
 def _validate_keys(keys, first_frame, end_frame, label):
@@ -130,28 +151,32 @@ def _validate_keys(keys, first_frame, end_frame, label):
 
 
 def _render(simulation, data_path, video_path, camera_path, *, samples=1):
-    node = resolve_node_binary()
-    if not node:
-        raise RuntimeError("Three.js rendering requires Node.js.")
-    if not shutil.which("ffmpeg"):
-        raise RuntimeError("Three.js rendering requires FFmpeg.")
     _write_json(data_path, simulation)
     temporary_video = video_path.with_suffix(".partial.mp4")
     temporary_camera = camera_path.with_suffix(".partial.json")
-    env = dict(os.environ)
-    env.pop("MINIMAX_API_KEY", None)
     try:
-        try:
-            subprocess.run(
-                [node, str(WEB / "export.cjs"), str(data_path), str(temporary_video), str(temporary_camera), str(samples)],
-                check=True,
-                timeout=900,
-                capture_output=True,
-                text=True,
-                env=env,
-            )
-        except subprocess.CalledProcessError as error:
-            raise RuntimeError(f"Three.js render failed: {error.stderr.strip()}") from error
+        if use_mujoco_renderer():
+            from .mujoco_engine import render_simulation_mujoco
+            render_simulation_mujoco(simulation, temporary_video, temporary_camera)
+        else:
+            node = resolve_node_binary()
+            if not node:
+                raise RuntimeError("Three.js rendering requires Node.js.")
+            if not shutil.which("ffmpeg"):
+                raise RuntimeError("Three.js rendering requires FFmpeg.")
+            env = dict(os.environ)
+            env.pop("MINIMAX_API_KEY", None)
+            try:
+                subprocess.run(
+                    [node, str(WEB / "export.cjs"), str(data_path), str(temporary_video), str(temporary_camera), str(samples)],
+                    check=True,
+                    timeout=900,
+                    capture_output=True,
+                    text=True,
+                    env=env,
+                )
+            except subprocess.CalledProcessError as error:
+                raise RuntimeError(f"Three.js render failed: {error.stderr.strip()}") from error
         temporary_video.replace(video_path)
         temporary_camera.replace(camera_path)
     finally:

@@ -1,5 +1,6 @@
 """Drive the local Google harness CLI (Neon Gemini 4, low) and Connect RPC companion."""
 
+from http.client import HTTPException
 import json
 import math
 import os
@@ -36,6 +37,8 @@ STAGE_TIMEOUTS = {
     "build-first-world": 1200,
     "review": 900,
     "prompt-refine": 300,
+    "proxy-visual-review": 240,
+    "mujoco-director": 300,
     "opening-camera-features": 900,
     "opening-composition": 900,
     "opening-landmarks": 900,
@@ -312,9 +315,19 @@ def _rpc_post(base_url, service_method, body, csrf_token, timeout=15):
         headers=headers,
         method="POST",
     )
-    with urlopen(req, timeout=timeout) as resp:
-        raw = resp.read().decode("utf-8", errors="replace")
-        return json.loads(raw) if raw.strip() else {}
+    last_exc = None
+    for attempt in range(4):
+        try:
+            with urlopen(req, timeout=timeout) as resp:
+                raw = resp.read().decode("utf-8", errors="replace")
+                return json.loads(raw) if raw.strip() else {}
+        except (HTTPException, ConnectionResetError, BrokenPipeError, TimeoutError) as exc:
+            last_exc = exc
+            if attempt < 3:
+                time.sleep(0.6 * (attempt + 1))
+                continue
+            raise
+    raise last_exc
 
 
 def _aggregate_generator_usage(meta):
@@ -493,6 +506,12 @@ class GoogleHarnessAgent:
     def refine_prompt(self, prompt, schema, images):
         return self._request("prompt-refine", prompt, schema, images, "auto")
 
+    def review_proxy_visual(self, prompt, schema, images):
+        return self._request("proxy-visual-review", prompt, schema, images, "high")
+
+    def direct_mujoco_scene(self, prompt, schema, images):
+        return self._request("mujoco-director", prompt, schema, images, "high")
+
     def review(self, context, images=()):
         from . import review_delta, spatial_review, visual_verdict
         from .media import compact_review_evidence, verify_extra_cuts
@@ -557,16 +576,26 @@ class GoogleHarnessAgent:
         ]
         if staged_images:
             lines.append(f"- Requested visual inspection detail: {detail}.")
-            lines.append("- Attached Staged Images (1-based index -> exact path for read_file):")
+            has_video = any(p.suffix.lower() in (".mp4", ".mov", ".webm", ".mkv") for p in staged_images)
+            lines.append("- Attached Staged Media (1-based index -> exact path for read_file):")
             for idx, staged_path in enumerate(staged_images, 1):
-                lines.append(f"  [Image {idx}] {staged_path}")
-            lines.append(
-                "- Before answering, you MUST inspect EVERY listed [Image N] file above using `read_file` "
-                "(and ONLY those staged paths). Treat pixels observed via `read_file` as ground truth; "
-                "never guess or hallucinate unseen frames."
-            )
+                tag = "Video" if staged_path.suffix.lower() in (".mp4", ".mov", ".webm", ".mkv") else "Image"
+                lines.append(f"  [{tag} {idx}] {staged_path}")
+            if has_video:
+                lines.append(
+                    "- Before answering, you MUST inspect EVERY listed [Video N] and [Image N] file above using `read_file` "
+                    "(and ONLY those staged paths). Watch the full rendered video from start to end to verify real continuous "
+                    "motion, physics realism, object shapes, and script fidelity; use any labeled strip image for exact 0-based "
+                    "frame indices. Treat observed pixels/motion via `read_file` as ground truth; never guess unseen frames."
+                )
+            else:
+                lines.append(
+                    "- Before answering, you MUST inspect EVERY listed [Image N] file above using `read_file` "
+                    "(and ONLY those staged paths). Treat pixels observed via `read_file` as ground truth; "
+                    "never guess or hallucinate unseen frames."
+                )
         else:
-            lines.append("- No external images are attached for this stage; do NOT call `read_file` or any other tools.")
+            lines.append("- No external media files are attached for this stage; do NOT call `read_file` or any other tools.")
 
         lines.extend([
             "",

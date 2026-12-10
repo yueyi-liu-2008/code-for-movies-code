@@ -77,6 +77,11 @@ def prepare_retake(directory, guide_path, plan_path, library_path):
         video_region = existing.get("video_region", "火山方舟")
         video_model = existing.get("video_model", ark_model)
         video_resolution = existing.get("video_resolution", ark_resolution)
+    elif video_provider == "metaso":
+        from .metaso_video import MODEL as metaso_model, metaso_resolution
+        video_region = existing.get("video_region", "秘塔 Metaso")
+        video_model = existing.get("video_model", metaso_model)
+        video_resolution = existing.get("video_resolution", metaso_resolution())
     elif video_provider == "shuyan":
         video_region = existing.get("video_region", "海南数眼")
         video_model = existing.get("video_model", "MiniMax-H3")

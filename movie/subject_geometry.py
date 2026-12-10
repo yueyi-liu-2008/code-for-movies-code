@@ -22,6 +22,9 @@ def _figure(parts, size, appearance, *, granularity="medium"):
     if not {"head", "face", "chest", "pelvis", "upper_arm_right", "thigh_left"} <= parts.keys():
         return
     w, h, d = size
+    # Guard against inflated bounding-box depths producing stretched heads or limbs.
+    d = min(d, max(0.34, 0.22 * h))
+    size = (w, h, d)
 
     def ell(name, parent, xyz, dims, rot=(0, 0, 0)):
         _part(

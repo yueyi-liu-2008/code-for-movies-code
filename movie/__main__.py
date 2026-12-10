@@ -39,7 +39,7 @@ def options(argv=None):
     run.add_argument("--provider", choices=("atlas", "minimax"), default="minimax",
                      help="Use Atlas for text, opening images and H3, or the direct MiniMax video service.")
     run.add_argument("--video-provider", "--h3-provider", dest="video_provider",
-                     choices=("ark", "shuyan", "atlas", "minimax"), default="ark",
+                     choices=("ark", "metaso", "shuyan", "atlas", "minimax"), default="ark",
                      help="Video generation backend (default: Volcengine Ark Seedance 2.5).")
     run.add_argument("--opening-provider", choices=("ark", "atlas", "codex"), default=None,
                      help="Opening still generator (default: Ark Seedream 5.0 Pro unless --provider atlas).")
@@ -53,14 +53,14 @@ def options(argv=None):
     retake.add_argument("--library", type=Path, required=True, help="Movie run or a preceding segment's accepted.json.")
     retake.add_argument("--output", type=Path, required=True, help="New job directory, or the same job on resume.")
     retake.add_argument("--video-provider", "--h3-provider", dest="video_provider",
-                        choices=("ark", "shuyan", "atlas", "minimax"), default=None,
+                        choices=("ark", "metaso", "shuyan", "atlas", "minimax"), default=None,
                         help="Override the video generation backend for this retake.")
     retake.add_argument("--opening-provider", choices=("ark", "atlas", "codex"), default=None,
                         help="Override the opening image generator for this retake.")
     resume = commands.add_parser("resume", help="Continue from saved requests and world revisions.")
     resume.add_argument("directory", type=Path)
     resume.add_argument("--video-provider", "--h3-provider", dest="video_provider",
-                        choices=("ark", "shuyan", "atlas", "minimax"), default=None,
+                        choices=("ark", "metaso", "shuyan", "atlas", "minimax"), default=None,
                         help="Route new video jobs to the selected provider.")
     resume.add_argument("--opening-provider", choices=("ark", "atlas", "codex"), default=None,
                         help="Route new opening images to the selected provider.")
@@ -73,7 +73,7 @@ def options(argv=None):
     restart.add_argument("--output", type=Path, required=True)
     restart.add_argument("--prepare-only", action="store_true", help="Prepare the independent run for later resume.")
     restart.add_argument("--video-provider", "--h3-provider", dest="video_provider",
-                         choices=("ark", "shuyan", "atlas", "minimax"), default=None,
+                         choices=("ark", "metaso", "shuyan", "atlas", "minimax"), default=None,
                          help="Route restarted video jobs to the selected provider.")
     restart.add_argument("--opening-provider", choices=("ark", "atlas", "codex"), default=None,
                          help="Route restarted opening images to the selected provider.")
@@ -204,8 +204,11 @@ def init(args):
         else:
             opening_model, opening_effort = IMAGE_MODEL, IMAGE_EFFORT
         if video_provider == "ark":
-            from .ark_video import MODEL as ARK_VIDEO_MODEL, RESOLUTION as ARK_RESOLUTION
-            region, model, resolution = "火山方舟", ARK_VIDEO_MODEL, ARK_RESOLUTION
+            from .ark_video import RESOLUTION as ARK_RESOLUTION, ark_video_model
+            region, model, resolution = "火山方舟", ark_video_model(), ARK_RESOLUTION
+        elif video_provider == "metaso":
+            from .metaso_video import MODEL as METASO_MODEL, metaso_resolution
+            region, model, resolution = "秘塔 Metaso", METASO_MODEL, metaso_resolution()
         elif video_provider == "shuyan":
             region, model, resolution = "海南数眼", "MiniMax-H3", "768P"
         elif video_provider == "atlas":
@@ -278,8 +281,11 @@ def select_video_provider(directory, progress, provider):
         if not archive.exists():
             write(archive, data)
     if provider == "ark":
-        from .ark_video import MODEL as video_model, RESOLUTION
-        region, resolution = "火山方舟", RESOLUTION
+        from .ark_video import RESOLUTION, ark_video_model
+        region, video_model, resolution = "火山方舟", ark_video_model(), RESOLUTION
+    elif provider == "metaso":
+        from .metaso_video import MODEL as METASO_MODEL, metaso_resolution
+        region, video_model, resolution = "秘塔 Metaso", METASO_MODEL, metaso_resolution()
     elif provider == "shuyan":
         region, video_model, resolution = "海南数眼", "MiniMax-H3", "768P"
     elif provider == "atlas":
@@ -535,6 +541,9 @@ def main():
                     from .ark_video import ArkVideoClient
                     from .video_upload import resolve_video_url
                     service = ArkVideoClient(video_resolver=resolve_video_url)
+                elif video_provider == "metaso":
+                    from .metaso_video import MetasoH3Client
+                    service = MetasoH3Client()
                 elif video_provider == "shuyan":
                     from .shuyan_video import ShuyanH3Client
                     service = ShuyanH3Client()

@@ -13,7 +13,7 @@ import ssl
 import tempfile
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
-from urllib.request import HTTPRedirectHandler, Request, build_opener
+from urllib.request import HTTPRedirectHandler, HTTPSHandler, Request, build_opener
 
 
 MODEL = "MiniMax-H3-Highspeed"
@@ -77,6 +77,15 @@ def _safe_token(value):
 
 def _reference(path, kind, mime, limit, role):
     data = path.read_bytes()
+    if kind == "image" and mime == "image/png" and len(data) > 900_000:
+        import io
+        from PIL import Image, ImageOps
+        with Image.open(path) as img:
+            rgb = ImageOps.exif_transpose(img).convert("RGB")
+            buf = io.BytesIO()
+            rgb.save(buf, "JPEG", quality=92, optimize=True)
+            data = buf.getvalue()
+            mime = "image/jpeg"
     if not 0 < len(data) <= limit:
         raise APIError(f"H3 reference {path.name} must be nonempty and at most {limit // 1_000_000} MB.")
     return {
@@ -93,9 +102,9 @@ def build_request(prompt, images=(), proxy_video=None, duration=6, *, first_fram
         raise APIError("H3 prompt must contain 1–7000 characters.")
     if type(duration) is not int or not 4 <= duration <= 15:
         raise APIError("H3 duration must be an integer from 4 to 15 seconds.")
-    native_768 = model == "MiniMax-H3" and resolution == "768P"
-    if not native_768 and (model not in SUPPORTED_MODELS or resolution != "480P"):
-        raise APIError("Choose MiniMax-H3-Highspeed or MiniMax-H3-Lite for 480P.")
+    native_h3 = model == "MiniMax-H3" and resolution in ("480P", "768P")
+    if not native_h3 and (model not in SUPPORTED_MODELS or resolution != "480P"):
+        raise APIError("Choose MiniMax-H3 (480P/768P), MiniMax-H3-Highspeed, or MiniMax-H3-Lite for 480P.")
     image_paths = [Path(image) for image in images]
     # Native frame roles cannot coexist with video or other image references.
     native_first_frame = first_frame is not None and not image_paths and proxy_video is None
@@ -133,7 +142,7 @@ def build_request(prompt, images=(), proxy_video=None, duration=6, *, first_fram
         "resolution": resolution,
         "ratio": "16:9",
     }
-    if not native_768:
+    if not native_h3:
         body["generate_audio"] = False
     return body
 
@@ -169,6 +178,13 @@ def _connection_rejected(exc):
     return isinstance(reason, socket.gaierror) or getattr(reason, "errno", None) in CONNECTION_REJECTIONS
 
 
+def _default_ssl_context():
+    cafile = os.environ.get("SSL_CERT_FILE", "").strip()
+    if cafile and os.path.isfile(cafile):
+        return ssl.create_default_context(cafile=cafile)
+    return ssl.create_default_context()
+
+
 class H3Client:
     resolution = "480P"
     _response_error_detail = staticmethod(_error_detail)
@@ -182,8 +198,9 @@ class H3Client:
         self._api_key = (api_key if api_key is not None else os.environ.get("MINIMAX_API_KEY", "")).strip()
         if not self._api_key or any(character.isspace() for character in self._api_key):
             raise APIError("Set MINIMAX_API_KEY to a valid single-token MiniMax API key.")
-        self._api_opener = build_opener(_NoRedirect())
-        self._cdn_opener = build_opener(_HTTPSRedirect())
+        ssl_ctx = _default_ssl_context()
+        self._api_opener = build_opener(HTTPSHandler(context=ssl_ctx), _NoRedirect())
+        self._cdn_opener = build_opener(HTTPSHandler(context=ssl_ctx), _HTTPSRedirect())
 
     def _json(self, operation, path, body=None):
         creating = body is not None
